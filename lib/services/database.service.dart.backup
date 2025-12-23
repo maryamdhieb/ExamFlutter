@@ -1,0 +1,526 @@
+import 'package:sqflite/sqflite.dart';
+import 'package:path/path.dart';
+import '../models/user.model.dart';
+import '../models/vehicle.model.dart';
+import '../models/location.model.dart';
+
+class DatabaseService {
+  static final DatabaseService instance = DatabaseService._init();
+  static Database? _database;
+
+  DatabaseService._init();
+
+  Future<Database> get database async {
+    if (_database != null) return _database!;
+    _database = await _initDB('location_vehicules.db');
+    return _database!;
+  }
+
+  Future<Database> _initDB(String filePath) async {
+    final dbPath = await getDatabasesPath();
+    final path = join(dbPath, filePath);
+
+    return await openDatabase(path, version: 1, onCreate: _createDB);
+  }
+
+  Future _createDB(Database db, int version) async {
+    const idType = 'INTEGER PRIMARY KEY AUTOINCREMENT';
+    const textType = 'TEXT NOT NULL';
+    const integerType = 'INTEGER NOT NULL';
+    const realType = 'REAL NOT NULL';
+
+    // Table Users
+    await db.execute('''
+      CREATE TABLE users (
+        id $idType,
+        email $textType,
+        password $textType,
+        nom $textType,
+        prenom $textType,
+        telephone TEXT,
+        dateInscription $textType
+      )
+    ''');
+
+    // Table Vehicles
+    await db.execute('''
+      CREATE TABLE vehicles (
+        id $idType,
+        nom $textType,
+        type $textType,
+        prixParJour $realType,
+        nombrePlaces $integerType,
+        transmission $textType,
+        disponible $integerType,
+        description TEXT,
+        marque TEXT,
+        modele TEXT,
+        annee INTEGER
+      )
+    ''');
+
+    // Table Locations
+    await db.execute('''
+      CREATE TABLE locations (
+        id $idType,
+        userId $integerType,
+        vehicleId $integerType,
+        dateDebut $textType,
+        dateFin $textType,
+        prixTotal $realType,
+        statut $textType,
+        dateReservation $textType,
+        FOREIGN KEY (userId) REFERENCES users (id),
+        FOREIGN KEY (vehicleId) REFERENCES vehicles (id)
+      )
+    ''');
+
+    // Insérer des données initiales
+    await _insertInitialData(db);
+  }
+
+  Future<void> _insertInitialData(Database db) async {
+    // Insérer des véhicules de démonstration
+    await db.insert('vehicles', {
+      'nom': 'Toyota Corolla',
+      'type': 'Voiture',
+      'prixParJour': 350.0,
+      'nombrePlaces': 5,
+      'transmission': 'Automatique',
+      'disponible': 1,
+      'marque': 'Toyota',
+      'modele': 'Corolla',
+      'annee': 2023,
+      'description': 'Berline confortable et économique',
+    });
+
+    await db.insert('vehicles', {
+      'nom': 'Honda CBR 600',
+      'type': 'Moto',
+      'prixParJour': 200.0,
+      'nombrePlaces': 2,
+      'transmission': 'Manuelle',
+      'disponible': 1,
+      'marque': 'Honda',
+      'modele': 'CBR 600',
+      'annee': 2022,
+      'description': 'Moto sportive performante',
+    });
+
+    await db.insert('vehicles', {
+      'nom': 'Mercedes Sprinter',
+      'type': 'Utilitaire',
+      'prixParJour': 600.0,
+      'nombrePlaces': 3,
+      'transmission': 'Manuelle',
+      'disponible': 1,
+      'marque': 'Mercedes',
+      'modele': 'Sprinter',
+      'annee': 2021,
+      'description': 'Utilitaire spacieux pour le transport',
+    });
+
+    await db.insert('vehicles', {
+      'nom': 'Volvo Bus',
+      'type': 'Bus',
+      'prixParJour': 1200.0,
+      'nombrePlaces': 50,
+      'transmission': 'Automatique',
+      'disponible': 0,
+      'marque': 'Volvo',
+      'modele': '9700',
+      'annee': 2020,
+      'description': 'Bus de tourisme confortable',
+    });
+
+    await db.insert('vehicles', {
+      'nom': 'Tesla Model 3',
+      'type': 'Électrique',
+      'prixParJour': 800.0,
+      'nombrePlaces': 5,
+      'transmission': 'Automatique',
+      'disponible': 1,
+      'marque': 'Tesla',
+      'modele': 'Model 3',
+      'annee': 2023,
+      'description': 'Véhicule électrique haut de gamme',
+    });
+
+    await db.insert('vehicles', {
+      'nom': 'BMW X5',
+      'type': 'SUV',
+      'prixParJour': 900.0,
+      'nombrePlaces': 7,
+      'transmission': 'Automatique',
+      'disponible': 1,
+      'marque': 'BMW',
+      'modele': 'X5',
+      'annee': 2023,
+      'description': 'SUV luxueux et spacieux',
+    });
+
+    // Insérer un utilisateur de test
+    await db.insert('users', {
+      'email': 'test@example.com',
+      'password': 'test123',
+      'nom': 'Test',
+      'prenom': 'User',
+      'telephone': '0612345678',
+      'dateInscription': DateTime.now().toIso8601String(),
+    });
+  }
+
+  // ===== CRUD pour Users =====
+
+  Future<User> createUser(User user) async {
+    final db = await instance.database;
+    final id = await db.insert('users', user.toMap());
+    return user.copyWith(id: id);
+  }
+
+  Future<User?> getUserByEmail(String email) async {
+    final db = await instance.database;
+    final maps = await db.query(
+      'users',
+      where: 'email = ?',
+      whereArgs: [email],
+    );
+
+    if (maps.isNotEmpty) {
+      return User.fromMap(maps.first);
+    }
+    return null;
+  }
+
+  Future<User?> loginUser(String email, String password) async {
+    final db = await instance.database;
+    final maps = await db.query(
+      'users',
+      where: 'email = ? AND password = ?',
+      whereArgs: [email, password],
+    );
+
+    if (maps.isNotEmpty) {
+      return User.fromMap(maps.first);
+    }
+    return null;
+  }
+
+  Future<List<User>> getAllUsers() async {
+    final db = await instance.database;
+    final result = await db.query('users', orderBy: 'dateInscription DESC');
+    return result.map((map) => User.fromMap(map)).toList();
+  }
+
+  Future<int> updateUser(User user) async {
+    final db = await instance.database;
+    return db.update(
+      'users',
+      user.toMap(),
+      where: 'id = ?',
+      whereArgs: [user.id],
+    );
+  }
+
+  Future<int> deleteUser(int id) async {
+    final db = await instance.database;
+    return await db.delete('users', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // ===== CRUD pour Vehicles =====
+
+  Future<Vehicle> createVehicle(Vehicle vehicle) async {
+    final db = await instance.database;
+    final id = await db.insert('vehicles', vehicle.toMap());
+    return vehicle.copyWith(id: id);
+  }
+
+  Future<Vehicle?> getVehicle(int id) async {
+    final db = await instance.database;
+    final maps = await db.query('vehicles', where: 'id = ?', whereArgs: [id]);
+
+    if (maps.isNotEmpty) {
+      return Vehicle.fromMap(maps.first);
+    }
+    return null;
+  }
+
+  Future<List<Vehicle>> getAllVehicles() async {
+    final db = await instance.database;
+    final result = await db.query('vehicles');
+    return result.map((map) => Vehicle.fromMap(map)).toList();
+  }
+
+  Future<List<Vehicle>> getAvailableVehicles() async {
+    final db = await instance.database;
+    final result = await db.query(
+      'vehicles',
+      where: 'disponible = ?',
+      whereArgs: [1],
+    );
+    return result.map((map) => Vehicle.fromMap(map)).toList();
+  }
+
+  Future<List<Vehicle>> getVehiclesByType(String type) async {
+    final db = await instance.database;
+    final result = await db.query(
+      'vehicles',
+      where: 'type = ?',
+      whereArgs: [type],
+    );
+    return result.map((map) => Vehicle.fromMap(map)).toList();
+  }
+
+  Future<int> updateVehicle(Vehicle vehicle) async {
+    final db = await instance.database;
+    return db.update(
+      'vehicles',
+      vehicle.toMap(),
+      where: 'id = ?',
+      whereArgs: [vehicle.id],
+    );
+  }
+
+  Future<int> deleteVehicle(int id) async {
+    final db = await instance.database;
+    return await db.delete('vehicles', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // ===== CRUD pour Locations =====
+
+  Future<Location> createLocation(Location location) async {
+    final db = await instance.database;
+    final id = await db.insert('locations', location.toMap());
+
+    // Marquer le véhicule comme non disponible
+    await db.update(
+      'vehicles',
+      {'disponible': 0},
+      where: 'id = ?',
+      whereArgs: [location.vehicleId],
+    );
+
+    return location.copyWith(id: id);
+  }
+
+  Future<Location?> getLocation(int id) async {
+    final db = await instance.database;
+    final result = await db.rawQuery(
+      '''
+      SELECT l.*, u.nom as userNom, u.prenom as userPrenom, v.nom as vehicleNom
+      FROM locations l
+      LEFT JOIN users u ON l.userId = u.id
+      LEFT JOIN vehicles v ON l.vehicleId = v.id
+      WHERE l.id = ?
+    ''',
+      [id],
+    );
+
+    if (result.isNotEmpty) {
+      return Location.fromMap(result.first);
+    }
+    return null;
+  }
+
+  Future<List<Location>> getAllLocations() async {
+    final db = await instance.database;
+    final result = await db.rawQuery('''
+      SELECT l.*, u.nom as userNom, u.prenom as userPrenom, v.nom as vehicleNom
+      FROM locations l
+      LEFT JOIN users u ON l.userId = u.id
+      LEFT JOIN vehicles v ON l.vehicleId = v.id
+      ORDER BY l.dateReservation DESC
+    ''');
+    return result.map((map) => Location.fromMap(map)).toList();
+  }
+
+  Future<List<Location>> getLocationsByUser(int userId) async {
+    final db = await instance.database;
+    final result = await db.rawQuery(
+      '''
+      SELECT l.*, u.nom as userNom, u.prenom as userPrenom, v.nom as vehicleNom
+      FROM locations l
+      LEFT JOIN users u ON l.userId = u.id
+      LEFT JOIN vehicles v ON l.vehicleId = v.id
+      WHERE l.userId = ?
+      ORDER BY l.dateReservation DESC
+    ''',
+      [userId],
+    );
+    return result.map((map) => Location.fromMap(map)).toList();
+  }
+
+  Future<List<Location>> getLocationsByVehicle(int vehicleId) async {
+    final db = await instance.database;
+    final result = await db.rawQuery(
+      '''
+      SELECT l.*, u.nom as userNom, u.prenom as userPrenom, v.nom as vehicleNom
+      FROM locations l
+      LEFT JOIN users u ON l.userId = u.id
+      LEFT JOIN vehicles v ON l.vehicleId = v.id
+      WHERE l.vehicleId = ?
+      ORDER BY l.dateReservation DESC
+    ''',
+      [vehicleId],
+    );
+    return result.map((map) => Location.fromMap(map)).toList();
+  }
+
+  Future<int> updateLocation(Location location) async {
+    final db = await instance.database;
+    return db.update(
+      'locations',
+      location.toMap(),
+      where: 'id = ?',
+      whereArgs: [location.id],
+    );
+  }
+
+  Future<int> cancelLocation(int id) async {
+    final db = await instance.database;
+
+    // Récupérer la location pour obtenir le vehicleId
+    final location = await getLocation(id);
+
+    if (location != null) {
+      // Marquer le véhicule comme disponible
+      await db.update(
+        'vehicles',
+        {'disponible': 1},
+        where: 'id = ?',
+        whereArgs: [location.vehicleId],
+      );
+
+      // Mettre à jour le statut de la location
+      return await db.update(
+        'locations',
+        {'statut': 'Annulée'},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
+
+    return 0;
+  }
+
+  Future<int> completeLocation(int id) async {
+    final db = await instance.database;
+
+    // Récupérer la location pour obtenir le vehicleId
+    final location = await getLocation(id);
+
+    if (location != null) {
+      // Marquer le véhicule comme disponible
+      await db.update(
+        'vehicles',
+        {'disponible': 1},
+        where: 'id = ?',
+        whereArgs: [location.vehicleId],
+      );
+
+      // Mettre à jour le statut de la location
+      return await db.update(
+        'locations',
+        {'statut': 'Terminée'},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
+
+    return 0;
+  }
+
+  Future<int> deleteLocation(int id) async {
+    final db = await instance.database;
+    return await db.delete('locations', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // Fermer la base de données
+  Future close() async {
+    final db = await instance.database;
+    db.close();
+  }
+}
+
+// Extensions pour faciliter l'utilisation
+extension UserExtension on User {
+  User copyWith({
+    int? id,
+    String? email,
+    String? password,
+    String? nom,
+    String? prenom,
+    String? telephone,
+    DateTime? dateInscription,
+  }) {
+    return User(
+      id: id ?? this.id,
+      email: email ?? this.email,
+      password: password ?? this.password,
+      nom: nom ?? this.nom,
+      prenom: prenom ?? this.prenom,
+      telephone: telephone ?? this.telephone,
+      dateInscription: dateInscription ?? this.dateInscription,
+    );
+  }
+}
+
+extension VehicleExtension on Vehicle {
+  Vehicle copyWith({
+    int? id,
+    String? nom,
+    String? type,
+    double? prixParJour,
+    int? nombrePlaces,
+    String? transmission,
+    bool? disponible,
+    String? description,
+    String? marque,
+    String? modele,
+    int? annee,
+  }) {
+    return Vehicle(
+      id: id ?? this.id,
+      nom: nom ?? this.nom,
+      type: type ?? this.type,
+      prixParJour: prixParJour ?? this.prixParJour,
+      nombrePlaces: nombrePlaces ?? this.nombrePlaces,
+      transmission: transmission ?? this.transmission,
+      disponible: disponible ?? this.disponible,
+      description: description ?? this.description,
+      marque: marque ?? this.marque,
+      modele: modele ?? this.modele,
+      annee: annee ?? this.annee,
+    );
+  }
+}
+
+extension LocationExtension on Location {
+  Location copyWith({
+    int? id,
+    int? userId,
+    int? vehicleId,
+    DateTime? dateDebut,
+    DateTime? dateFin,
+    double? prixTotal,
+    String? statut,
+    DateTime? dateReservation,
+    String? userNom,
+    String? userPrenom,
+    String? vehicleNom,
+  }) {
+    return Location(
+      id: id ?? this.id,
+      userId: userId ?? this.userId,
+      vehicleId: vehicleId ?? this.vehicleId,
+      dateDebut: dateDebut ?? this.dateDebut,
+      dateFin: dateFin ?? this.dateFin,
+      prixTotal: prixTotal ?? this.prixTotal,
+      statut: statut ?? this.statut,
+      dateReservation: dateReservation ?? this.dateReservation,
+      userNom: userNom ?? this.userNom,
+      userPrenom: userPrenom ?? this.userPrenom,
+      vehicleNom: vehicleNom ?? this.vehicleNom,
+    );
+  }
+}
